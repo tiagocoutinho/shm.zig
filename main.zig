@@ -87,6 +87,10 @@ const ShmFd = struct {
     pub fn create(name: []const u8, length: usize) !@This() {
         const fd = try std.posix.memfd_create(name, 0);
         try ftruncate(fd, @intCast(length));
+        return try attach(fd, length);
+    }
+
+    pub fn attach(fd: std.posix.fd_t, length: usize) !@This() {
         const ptr = try std.posix.mmap(
             null,
             length,
@@ -95,7 +99,7 @@ const ShmFd = struct {
             fd,
             0,
         );
-        return .{.fd = fd, .data = ptr};
+        return .{ .fd = fd, .data = ptr };
     }
 
     pub fn deinit(self: *@This()) void {
@@ -134,9 +138,16 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("shm size={}\n", .{shm_sysv.data.len});
     shm_sysv.data[0] = 'H';
 
+    var shm_attach_sysv = try ShmSysV.attach(shm_sysv.id);
+    defer shm_attach_sysv.deinit() catch {};
+    std.debug.assert(shm_attach_sysv.data[0] == 'H');
 
     var shm_fd = try ShmFd.create("bla", size);
     defer shm_fd.deinit();
+    shm_fd.data[0] = 'w';
+    var shm_fd2 = try ShmFd.attach(shm_fd.fd, size);
+    defer shm_fd2.deinit();
+    std.debug.assert(shm_fd2.data[0] == 'w');
 
     try init.io.sleep(.fromSeconds(1), .real);
 }
